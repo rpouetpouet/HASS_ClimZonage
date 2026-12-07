@@ -100,6 +100,16 @@ class VirtualTempSensor(_Base):
     _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
     _attr_state_class = SensorStateClass.MEASUREMENT
 
+    # Le pont CN105 n'écoute que les `state_changed` de HA, et HA ne réécrit
+    # pas un état identique (core.py : `same_state and same_attr` → return).
+    # Une déportée stable plus de `remote_temperature_timeout` (15 min sur la
+    # Master) faisait donc expirer le watchdog du pont, qui rendait la main à
+    # la sonde interne de l'unité — sans message. Cet attribut avance par pas
+    # de 5 min : il force un `state_changed` bien avant le timeout (le pont
+    # repousse alors la même valeur, sans écriture supplémentaire sur le bus
+    # CN105), sans mentir sur la mesure ni noyer le recorder (~288 lignes/jour).
+    HEARTBEAT_S = 300
+
     def __init__(self, coordinator, entry):
         super().__init__(coordinator, entry, "temperature_deportee")
 
@@ -109,6 +119,15 @@ class VirtualTempSensor(_Base):
             return None
         value = self.coordinator.data.virtual_temp
         return round(value, 1) if value is not None else None
+
+    @property
+    def _heartbeat(self) -> str | None:
+        """Horodatage qui n'avance que par pas de HEARTBEAT_S."""
+        last = getattr(self.coordinator, "last_cycle", None)
+        if last is None:
+            return None
+        stamp = int(last.timestamp() // self.HEARTBEAT_S) * self.HEARTBEAT_S
+        return datetime.datetime.fromtimestamp(stamp, datetime.UTC).isoformat()
 
     @property
     def extra_state_attributes(self) -> dict:
@@ -121,10 +140,12 @@ class VirtualTempSensor(_Base):
                     "du pont : l'unité reprend le thermostat de la télécommande filaire"
                 ),
                 "mode_systeme": self.coordinator.system_mode,
+                "maj": self._heartbeat,
             }
         return {
             "methode": "zones en demande uniquement (la plus froide en chaud, la plus chaude en froid)",
             "usage": "à envoyer au gainable via remote_temperature_source (stratégie déportée)",
+            "maj": self._heartbeat,
         }
 
 
