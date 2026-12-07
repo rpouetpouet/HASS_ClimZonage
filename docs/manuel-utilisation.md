@@ -286,6 +286,13 @@ en silence sur sa sonde interne et on retrouverait le problème d'origine.
 
 Bascule : options de l'intégration, sans redémarrage.
 
+**v0.13.6 — le pont reçoit un état toutes les 5 min.** Le pont CN105 ne prend la température que sur un
+**changement d'état** côté HA, et HA ne réécrit pas un état identique. Une déportée **stable** plus de
+15 min laissait donc expirer le `remote_temperature_timeout` du pont, qui rendait la main à la sonde
+interne de l'unité — sans aucun message. L'entité publie désormais un attribut `maj` qui avance par pas
+de 5 min : le pont repousse la même valeur, le timeout ne s'arme plus sur une maison stable, et le repli
+reste actif si HA s'arrête réellement.
+
 ---
 
 ## 6. Pourquoi le firmware du pont a changé
